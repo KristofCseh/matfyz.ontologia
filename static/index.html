@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RDF Visualizer</title>
+<style>
+  html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; background: #fff; color: #222; }
+  #app { display: flex; height: 100%; width: 100%; }
+  #sidebar { width: 280px; border-right: 1px solid #ccc; overflow-y: auto; padding: 10px; box-sizing: border-box; background: #fff; color: #222; }
+  #sidebar h3 { margin: 0 0 8px; font-size: 14px; text-transform: uppercase; color: #666; }
+  #search-box { position: relative; margin-bottom: 14px; }
+  #search-input { width: 100%; box-sizing: border-box; padding: 6px 8px; font-size: 13px; border: 1px solid #ccc; border-radius: 3px; }
+  #search-results { position: absolute; top: 100%; left: 0; right: 0; background: #fff; border: 1px solid #ccc; border-top: none; max-height: 260px; overflow-y: auto; z-index: 10; display: none; }
+  #search-results.visible { display: block; }
+  #search-results div { padding: 5px 8px; font-size: 13px; cursor: pointer; }
+  #search-results div:hover { background: #f0f0f0; }
+  #search-results .cls { color: #888; font-size: 11px; }
+  #class-tree ul { list-style: none; padding-left: 14px; margin: 2px 0; }
+  #class-tree li { padding: 2px 0; }
+  #class-tree .count { color: #888; font-size: 12px; }
+  #class-tree button { cursor: pointer; border: none; background: none; font-size: 13px; padding: 0 2px; }
+  #class-tree button:hover { color: #3388cc; }
+  #graph-container { flex: 1; position: relative; background: #fafafa; }
+  #details { width: 300px; border-left: 1px solid #ccc; overflow-y: auto; padding: 10px; box-sizing: border-box; display: none; background: #fff; color: #222; }
+  #details.visible { display: block; }
+  #details h4 { margin: 0 0 4px; }
+  #details .cls { color: #888; font-size: 12px; margin-bottom: 10px; }
+  #details section { margin-bottom: 14px; }
+  #details section h5 { margin: 0 0 4px; font-size: 12px; text-transform: uppercase; color: #666; }
+  #details .prop { font-weight: 600; font-size: 13px; margin-top: 6px; }
+  #details ul { list-style: none; margin: 2px 0; padding: 0; }
+  #details li { font-size: 13px; padding: 1px 0; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="sidebar">
+    <div id="search-box">
+      <input id="search-input" type="text" placeholder="Search instances…" autocomplete="off">
+      <div id="search-results"></div>
+    </div>
+    <h3>Classes</h3>
+    <div id="class-tree">Loading…</div>
+  </div>
+  <div id="graph-container"></div>
+  <div id="details"></div>
+</div>
+<script type="module" src="/static/app.js"></script>
+</body>
+</html>
