@@ -8,3 +8,4 @@ class Settings():
     preferred_props: set[str] = field(default_factory=lambda: {"maZapisanyPredmet", "vyucuje"})
     param_max_instances: int = 10
     param_min_avg_indegree: float = 50.0
+    sparql_max_rows: int = 2000

@@ -1,6 +1,8 @@
+#!/usr/bin/env python
 from pathlib import Path
 
 from flask import Flask, jsonify, request, send_from_directory
+
 from ontologia_proj.models.settings import Settings
 from ontologia_proj.models.source import RDFSource
 
@@ -16,6 +18,7 @@ def create_app(settings: Settings | None = None) -> Flask:
         return send_from_directory(str(app.static_folder), "index.html")
 
     source = RDFSource(settings.rdf_file, settings.rdf_file_format)
+    # print(source.get_classes())
     data = source.instance_data()
     canonical = source.canonical_props(data, settings.preferred_props)
     edges = source.build_edges(data, canonical)
@@ -47,5 +50,18 @@ def create_app(settings: Settings | None = None) -> Flask:
     def search():
         q = request.args.get("q", "")
         return jsonify(source.search(search_idx, q))
+
+    @app.post("/api/sparql")
+    def sparql():
+        body = request.get_json(silent=True) or {}
+        query = body.get("query", "")
+        if not query.strip():
+            return jsonify({"error": "empty query"}), 400
+        try:
+            return jsonify(source.sparql(query, limit=settings.sparql_max_rows))
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 400
+        except Exception as e:  # rdflib raises various parse/eval errors
+            return jsonify({"error": f"{type(e).__name__}: {e}"}), 400
 
     return app

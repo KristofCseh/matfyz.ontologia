@@ -2,11 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>RDF Visualizer</title>
 <style>
-  html, body { margin: 0; height: 100%; font-family: system-ui, -apple-system, sans-serif; background: #fff; color: #222; }
-  #app { display: flex; height: 100%; width: 100%; position: relative; }
+  html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; background: #fff; color: #222; }
+  #app { display: flex; height: 100%; width: 100%; }
   #sidebar { width: 280px; border-right: 1px solid #ccc; overflow-y: auto; padding: 10px; box-sizing: border-box; background: #fff; color: #222; }
   #sidebar h3 { margin: 0 0 8px; font-size: 14px; text-transform: uppercase; color: #666; }
   #search-box { position: relative; margin-bottom: 14px; }
@@ -21,7 +20,31 @@
   #class-tree .count { color: #888; font-size: 12px; }
   #class-tree button { cursor: pointer; border: none; background: none; font-size: 13px; padding: 0 2px; }
   #class-tree button:hover { color: #3388cc; }
-  #graph-container { flex: 1; position: relative; background: #fafafa; min-width: 0; }
+  #main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  #graph-container { flex: 1; position: relative; background: #fafafa; min-height: 0; }
+  #graph-toolbar { position: absolute; top: 8px; right: 8px; z-index: 5; display: flex; gap: 6px; }
+  #graph-toolbar button { padding: 5px 10px; font-size: 13px; border: 1px solid #ccc; border-radius: 3px; background: #fff; cursor: pointer; }
+  #graph-toolbar button:hover:not(:disabled) { border-color: #3388cc; color: #3388cc; }
+  #graph-toolbar button:disabled { color: #aaa; cursor: default; }
+  #sparql { height: 45%; border-top: 1px solid #ccc; display: none; flex-direction: column; background: #fff; min-height: 0; }
+  #sparql.visible { display: flex; }
+  #sparql-toolbar { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border-bottom: 1px solid #eee; font-size: 13px; }
+  #sparql-toolbar button, #sparql-toolbar select { font-size: 13px; padding: 3px 8px; }
+  #sparql-status { color: #666; margin-left: auto; }
+  #sparql-status.error { color: #c62828; }
+  #sparql-body { flex: 1; display: flex; min-height: 0; }
+  #sparql-query { width: 42%; box-sizing: border-box; border: none; border-right: 1px solid #eee; padding: 8px; font: 12px/1.45 ui-monospace, monospace; resize: none; outline: none; tab-size: 2; }
+  #sparql-results { flex: 1; overflow: auto; font-size: 12px; }
+  #sparql-results table { border-collapse: collapse; width: 100%; }
+  #sparql-results th { position: sticky; top: 0; background: #f5f5f5; text-align: left; padding: 4px 8px; border-bottom: 1px solid #ddd; font-weight: 600; }
+  #sparql-results td { padding: 3px 8px; border-bottom: 1px solid #f0f0f0; vertical-align: top; }
+  #sparql-results .uri { color: #3388cc; }
+  #sparql-results .inst { cursor: pointer; text-decoration: underline dotted; }
+  #sparql-results .inst:hover { color: #1a5a8c; }
+  #sparql-results .dt { color: #999; font-size: 11px; }
+  #sparql-results .unbound { color: #bbb; }
+  #sparql-results .ask { padding: 12px; font-size: 16px; }
+  #sparql-results .error { padding: 12px; color: #c62828; white-space: pre-wrap; font-family: ui-monospace, monospace; }
   #details { width: 300px; border-left: 1px solid #ccc; overflow-y: auto; padding: 10px; box-sizing: border-box; display: none; background: #fff; color: #222; }
   #details.visible { display: block; }
   #details h4 { margin: 0 0 4px; }
@@ -31,78 +54,10 @@
   #details .prop { font-weight: 600; font-size: 13px; margin-top: 6px; }
   #details ul { list-style: none; margin: 2px 0; padding: 0; }
   #details li { font-size: 13px; padding: 1px 0; }
-
-  #menu-toggle, #sidebar-backdrop { display: none; }
-
-  @media (max-width: 768px) {
-    html, body, #app { height: 100dvh; overflow: hidden; }
-
-    #menu-toggle {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      position: fixed;
-      top: 12px;
-      left: 12px;
-      z-index: 30;
-      padding: 10px 14px;
-      font-size: 15px;
-      font-weight: 600;
-      background: #fff;
-      color: #222;
-      border: 1px solid #ccc;
-      border-radius: 10px;
-      box-shadow: 0 2px 10px rgba(0,0,0,0.14);
-      cursor: pointer;
-    }
-
-    #sidebar-backdrop {
-      position: fixed;
-      inset: 0;
-      background: rgba(0,0,0,0.35);
-      z-index: 24;
-    }
-    #sidebar-backdrop.visible { display: block; }
-
-    #sidebar {
-      position: fixed;
-      top: 0; left: 0; bottom: 0;
-      width: 82%;
-      max-width: 320px;
-      z-index: 25;
-      padding: 64px 14px 20px;
-      border-right: none;
-      box-shadow: 2px 0 16px rgba(0,0,0,0.2);
-      transform: translateX(-100%);
-      transition: transform 0.25s ease;
-    }
-    #sidebar.open { transform: translateX(0); }
-
-    #search-input { font-size: 16px; padding: 10px 12px; border-radius: 8px; }
-    #search-results div { padding: 10px 12px; font-size: 15px; }
-    #class-tree ul { padding-left: 16px; }
-    #class-tree li { padding: 5px 0; font-size: 15px; }
-    #class-tree button { font-size: 18px; padding: 6px 10px; }
-
-    #details {
-      position: fixed;
-      left: 0; right: 0; bottom: 0;
-      width: 100%;
-      max-height: 45dvh;
-      border-left: none;
-      border-top: 1px solid #ccc;
-      border-radius: 16px 16px 0 0;
-      box-shadow: 0 -4px 20px rgba(0,0,0,0.16);
-      z-index: 20;
-      padding: 16px;
-    }
-  }
 </style>
 </head>
 <body>
 <div id="app">
-  <button id="menu-toggle" type="button" aria-label="Menu">☰ Triedy</button>
-  <div id="sidebar-backdrop"></div>
   <div id="sidebar">
     <div id="search-box">
       <input id="search-input" type="text" placeholder="Search instances…" autocomplete="off">
@@ -111,24 +66,28 @@
     <h3>Classes</h3>
     <div id="class-tree">Loading…</div>
   </div>
-  <div id="graph-container"></div>
+  <div id="main">
+    <div id="graph-container">
+      <div id="graph-toolbar">
+        <button id="clear-graph" type="button" title="Remove all nodes from the graph" disabled>Clear graph</button>
+        <button id="sparql-toggle" type="button">SPARQL</button>
+      </div>
+    </div>
+    <div id="sparql">
+      <div id="sparql-toolbar">
+        <select id="sparql-examples"><option value="">Examples…</option></select>
+        <button id="sparql-run" type="button" title="Ctrl+Enter">Run ▶</button>
+        <button id="sparql-show" type="button" disabled>Show results in graph</button>
+        <span id="sparql-status"></span>
+      </div>
+      <div id="sparql-body">
+        <textarea id="sparql-query" spellcheck="false" wrap="off"></textarea>
+        <div id="sparql-results"></div>
+      </div>
+    </div>
+  </div>
   <div id="details"></div>
 </div>
 <script type="module" src="/static/app.js"></script>
-<script>
-  const menuBtn = document.getElementById("menu-toggle");
-  const sidebar = document.getElementById("sidebar");
-  const backdrop = document.getElementById("sidebar-backdrop");
-
-  function setSidebar(open) {
-    sidebar.classList.toggle("open", open);
-    backdrop.classList.toggle("visible", open);
-    menuBtn.textContent = open ? "✕ Zavrieť" : "☰ Triedy";
-  }
-
-  menuBtn.addEventListener("click", () => setSidebar(!sidebar.classList.contains("open")));
-  backdrop.addEventListener("click", () => setSidebar(false));
-  document.getElementById("search-results").addEventListener("click", () => setSidebar(false));
-</script>
 </body>
 </html>

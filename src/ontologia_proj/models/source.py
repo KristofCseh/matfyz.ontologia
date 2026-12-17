@@ -1,8 +1,12 @@
-from rdflib import Graph, RDF, RDFS, OWL, URIRef, Literal, BNode, Node
-from pathlib import Path
-from typing import Optional, cast, List
-from collections import defaultdict
+import re
 import unicodedata
+from collections import defaultdict
+from pathlib import Path
+from typing import cast
+
+from rdflib import OWL, RDF, RDFS, XSD, BNode, Graph, Literal, Node, URIRef
+
+SPARQL_SERVICE_RE = re.compile(r"\bSERVICE\b", re.IGNORECASE)
 
 
 def normalize(text: str) -> str:
@@ -42,6 +46,66 @@ class RDFSource:
                 parents[s] = o
         return parents
     
+    def sparql_prefixes(self) -> dict[str, str]:
+        return {
+            "ex": self.main_ns,
+            "rdf": str(RDF),
+            "rdfs": str(RDFS),
+            "owl": str(OWL),
+            "xsd": str(XSD),
+        }
+
+    def term_json(self, term: Node | None) -> dict | None:
+        if term is None:
+            return None
+        if isinstance(term, URIRef):
+            out = {"type": "uri", "value": str(term)}
+            if str(term).startswith(self.main_ns):
+                out["id"] = str(term)[len(self.main_ns):]
+            return out
+        if isinstance(term, Literal):
+            out = {"type": "literal", "value": str(term)}
+            if term.datatype:
+                out["datatype"] = str(term.datatype)
+            if term.language:
+                out["lang"] = term.language
+            return out
+        return {"type": "bnode", "value": str(term)}
+
+    def sparql(self, query: str, limit: int = 2000) -> dict:
+        """Runs a read-only SPARQL query against the loaded graph.
+
+        Returns:
+            {"type": "select", "vars": [...], "rows": [[term|None, ...]], "truncated": bool}
+            {"type": "ask", "boolean": bool}
+            for CONSTRUCT/DESCRIBE the triples as a select over vars s, p, o.
+        """
+        # Graph.query never runs SPARQL Update, but SERVICE would make outbound requests.
+        if SPARQL_SERVICE_RE.search(query):
+            raise ValueError("SERVICE (federated queries) is not allowed")
+
+        result = self.graph.query(query, initNs=self.sparql_prefixes())
+
+        if result.type == "ASK":
+            return {"type": "ask", "boolean": bool(result.askAnswer)}
+
+        if result.type == "SELECT":
+            vars_ = [str(v) for v in (result.vars or [])]
+            rows_iter = (list(row) for row in result)
+        else:  # CONSTRUCT / DESCRIBE
+            vars_ = ["s", "p", "o"]
+            rows_iter = (list(t) for t in cast(Graph, result.graph))
+
+        rows = []
+        truncated = False
+        for row in rows_iter:
+            if len(rows) >= limit:
+                truncated = True
+                break
+            rows.append([self.term_json(t) for t in row])
+
+        return {"type": "select", "vars": vars_, "rows": rows, "truncated": truncated}
+
     def instance_types(self) -> dict[URIRef, set[URIRef]]:
         """Returns the instances and the classes of which theyre an instance of
 
@@ -168,11 +232,11 @@ class RDFSource:
                 returndict[instance] = RDFSource.local_name(instance)
                 continue
             
-            literals: dict[URIRef, List[Literal]] = cast(dict[URIRef, List[Literal]], val.get("literals"))
+            literals: dict[URIRef, list[Literal]] = cast(dict[URIRef, list[Literal]], val.get("literals"))
             if not literals.get(RDFS.label):
                 returndict[instance] = RDFSource.local_name(instance)
                 continue
-            labels: List[Literal] = cast(List[Literal], literals.get(RDFS.label))
+            labels: list[Literal] = cast(list[Literal], literals.get(RDFS.label))
             returndict[instance] = str(labels[0])
                 
         return returndict

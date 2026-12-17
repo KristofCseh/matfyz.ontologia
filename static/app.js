@@ -75,9 +75,6 @@ function buildClassTree(classes, onToggle) {
 function buildSchemaGraph(schema) {
   const graph = new Graph();
 
-  // Only leaf classes (direct > 0) ever carry real edges — an organizational
-  // superclass like StudijnaEntita has no instances of its own, so it would
-  // always render as a disconnected node.
   for (const cls of schema.classes) {
     if (cls.direct === 0) continue;
     graph.addNode(cls.id, {
@@ -143,7 +140,22 @@ function isClassLoaded(classId) {
   return ids.some((id) => graph.hasNode(id));
 }
 
+function clearGraph() {
+  const graph = state.instanceGraph;
+  if (!graph) return;
+  if (state.layout) {
+    state.layout.kill();
+    state.layout = null;
+  }
+  graph.clear();
+  document.getElementById("details").classList.remove("visible");
+  refreshClassButtons();
+}
+
 function refreshClassButtons() {
+  const clearBtn = document.getElementById("clear-graph");
+  if (clearBtn) clearBtn.disabled = !state.instanceGraph || state.instanceGraph.order === 0;
+
   for (const [classId, btn] of state.classButtons) {
     const loaded = isClassLoaded(classId);
     btn.textContent = loaded ? "⊖" : "⊕";
@@ -308,6 +320,273 @@ function setupSearch() {
   });
 }
 
+const SPARQL_PREFIXES = `PREFIX ex: <http://example.org/univerzita#>
+PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+`;
+
+const SPARQL_EXAMPLES = [
+  {
+    name: "Students in Matematická analýza by Richard Kollár",
+    query: `SELECT ?student ?rocnik ?predmet
+WHERE {
+  ?vyucujuci ex:meno ?meno ;
+             ex:vyucuje ?predmet .
+  FILTER(CONTAINS(?meno, "Richard Kollár"))
+
+  ?predmet ex:nazov ?nazov .
+  FILTER(STRSTARTS(?nazov, "Matematická analýza"))
+
+  ?student ex:maZapisanyPredmet ?predmet ;
+           ex:rocnik ?rocnik .
+}
+ORDER BY ?nazov ?rocnik ?student`,
+  },
+  {
+    name: "Instances per class",
+    query: `SELECT ?class (COUNT(?s) AS ?count)
+WHERE { ?s a ?class . FILTER(STRSTARTS(STR(?class), STR(ex:))) }
+GROUP BY ?class
+ORDER BY DESC(?count)`,
+  },
+  {
+    name: "Courses with the most students",
+    query: `SELECT ?predmet ?nazov (COUNT(?student) AS ?students)
+WHERE {
+  ?student ex:maZapisanyPredmet ?predmet .
+  ?predmet ex:nazov ?nazov .
+}
+GROUP BY ?predmet ?nazov
+ORDER BY DESC(?students)
+LIMIT 20`,
+  },
+  {
+    name: "Teachers and what they teach",
+    query: `SELECT ?vyucujuci ?predmet
+WHERE {
+  ?vyucujuci a ex:Vyucujuci ;
+             ex:vyucuje ?predmet .
+}
+LIMIT 50`,
+  },
+  {
+    name: "Guarantors and their programs",
+    query: `SELECT ?garant ?program
+WHERE { ?garant ex:garantuje ?program . }`,
+  },
+  {
+    name: "Students per program and gender",
+    query: `SELECT ?program ?pohlavie (COUNT(?s) AS ?n)
+WHERE {
+  ?s ex:studujeProgram ?program ;
+     ex:pohlavie ?pohlavie .
+}
+GROUP BY ?program ?pohlavie
+ORDER BY ?program ?pohlavie`,
+  },
+  {
+    name: "Search courses by name",
+    query: `SELECT ?predmet ?nazov
+WHERE {
+  ?predmet a ex:Predmet ; ex:nazov ?nazov .
+  FILTER(CONTAINS(LCASE(?nazov), "matemat"))
+}`,
+  },
+  {
+    name: "Class hierarchy",
+    query: `SELECT ?class ?parent
+WHERE { ?class rdfs:subClassOf ?parent . FILTER(isIRI(?parent)) }`,
+  },
+  {
+    name: "Neighbourhood of a course (CONSTRUCT)",
+    query: `CONSTRUCT { ex:Predmet_22 ?p ?o }
+WHERE { ex:Predmet_22 ?p ?o }`,
+  },
+  {
+    name: "Are there 4th-year students? (ASK)",
+    query: `ASK { ?s a ex:Student ; ex:rocnik ?r . FILTER(STR(?r) = "4") }`,
+  },
+];
+
+function shortUri(uri) {
+  for (const [prefix, ns] of [
+    ["ex", state.schema.main_ns],
+    ["rdf", "http://www.w3.org/1999/02/22-rdf-syntax-ns#"],
+    ["rdfs", "http://www.w3.org/2000/01/rdf-schema#"],
+    ["owl", "http://www.w3.org/2002/07/owl#"],
+    ["xsd", "http://www.w3.org/2001/XMLSchema#"],
+  ]) {
+    if (uri.startsWith(ns)) return `${prefix}:${uri.slice(ns.length)}`;
+  }
+  return `<${uri}>`;
+}
+
+function renderTerm(term) {
+  const td = document.createElement("td");
+  if (!term) {
+    td.className = "unbound";
+    td.textContent = "—";
+    return td;
+  }
+  if (term.type === "uri") {
+    const span = document.createElement("span");
+    span.className = "uri";
+    const node = term.id && state.nodesById.get(term.id);
+    if (node) {
+      span.classList.add("inst");
+      span.textContent = node.l;
+      span.title = `${shortUri(term.value)} (${node.c}) — click to show in graph`;
+      span.addEventListener("click", () => {
+        addInstances([term.id]);
+        showDetails(term.id);
+      });
+    } else {
+      span.textContent = shortUri(term.value);
+      span.title = term.value;
+    }
+    td.appendChild(span);
+    return td;
+  }
+  td.textContent = term.value;
+  if (term.lang || term.datatype) {
+    const dt = document.createElement("span");
+    dt.className = "dt";
+    dt.textContent = term.lang ? ` @${term.lang}` : ` ${shortUri(term.datatype)}`;
+    td.appendChild(dt);
+  }
+  return td;
+}
+
+function instanceIdsIn(result) {
+  const ids = new Set();
+  for (const row of result.rows || []) {
+    for (const term of row) {
+      if (term && term.id && state.nodesById.has(term.id)) ids.add(term.id);
+    }
+  }
+  return [...ids];
+}
+
+function setupSparql() {
+  const panel = document.getElementById("sparql");
+  const toggle = document.getElementById("sparql-toggle");
+  const textarea = document.getElementById("sparql-query");
+  const examples = document.getElementById("sparql-examples");
+  const runBtn = document.getElementById("sparql-run");
+  const showBtn = document.getElementById("sparql-show");
+  const status = document.getElementById("sparql-status");
+  const results = document.getElementById("sparql-results");
+  let lastIds = [];
+
+  const STORAGE_KEY = "sparql-query";
+  textarea.value = localStorage.getItem(STORAGE_KEY) || SPARQL_PREFIXES + "\n" + SPARQL_EXAMPLES[0].query;
+
+  for (const [i, ex] of SPARQL_EXAMPLES.entries()) {
+    const opt = document.createElement("option");
+    opt.value = String(i);
+    opt.textContent = ex.name;
+    examples.appendChild(opt);
+  }
+  examples.addEventListener("change", () => {
+    if (examples.value === "") return;
+    textarea.value = SPARQL_PREFIXES + "\n" + SPARQL_EXAMPLES[Number(examples.value)].query;
+    examples.value = "";
+    run();
+  });
+
+  toggle.addEventListener("click", () => {
+    const open = panel.classList.toggle("visible");
+    toggle.textContent = open ? "Hide SPARQL" : "SPARQL";
+    state.renderer?.refresh();
+    if (open) textarea.focus();
+  });
+
+  textarea.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      run();
+    } else if (e.key === "Tab") {
+      e.preventDefault();
+      textarea.setRangeText("  ", textarea.selectionStart, textarea.selectionEnd, "end");
+    }
+  });
+  textarea.addEventListener("input", () => localStorage.setItem(STORAGE_KEY, textarea.value));
+
+  runBtn.addEventListener("click", run);
+  showBtn.addEventListener("click", () => {
+    if (lastIds.length) addInstances(lastIds);
+  });
+
+  function setStatus(text, isError = false) {
+    status.textContent = text;
+    status.classList.toggle("error", isError);
+  }
+
+  async function run() {
+    const query = textarea.value;
+    localStorage.setItem(STORAGE_KEY, query);
+    runBtn.disabled = true;
+    setStatus("Running…");
+    const started = performance.now();
+    let result;
+    try {
+      const resp = await fetch("/api/sparql", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query }),
+      });
+      result = await resp.json();
+    } catch (err) {
+      result = { error: err.message };
+    } finally {
+      runBtn.disabled = false;
+    }
+    const ms = Math.round(performance.now() - started);
+
+    results.innerHTML = "";
+    lastIds = [];
+    showBtn.disabled = true;
+
+    if (result.error) {
+      const div = document.createElement("div");
+      div.className = "error";
+      div.textContent = result.error;
+      results.appendChild(div);
+      setStatus("Error", true);
+      return;
+    }
+
+    if (result.type === "ask") {
+      const div = document.createElement("div");
+      div.className = "ask";
+      div.textContent = result.boolean ? "true" : "false";
+      results.appendChild(div);
+      setStatus(`ASK · ${ms} ms`);
+      return;
+    }
+
+    const table = document.createElement("table");
+    const head = table.createTHead().insertRow();
+    for (const v of result.vars) {
+      const th = document.createElement("th");
+      th.textContent = `?${v}`;
+      head.appendChild(th);
+    }
+    const tbody = table.createTBody();
+    for (const row of result.rows) {
+      const tr = tbody.insertRow();
+      for (const term of row) tr.appendChild(renderTerm(term));
+    }
+    results.appendChild(table);
+
+    lastIds = instanceIdsIn(result);
+    showBtn.disabled = lastIds.length === 0;
+    showBtn.textContent = lastIds.length ? `Show ${lastIds.length} in graph` : "Show results in graph";
+    const n = result.rows.length;
+    setStatus(`${n}${result.truncated ? "+ (truncated)" : ""} row${n === 1 ? "" : "s"} · ${ms} ms`);
+  }
+}
+
 async function init() {
   const [schema, graph] = await Promise.all([
     fetch("/api/schema").then((r) => r.json()),
@@ -318,8 +597,6 @@ async function init() {
   state.full = graph;
   state.nodesById = new Map(graph.nodes.map((n) => [n.id, n]));
 
-  // Assign class colors up front, in a fixed order, so a class's color never
-  // depends on which class the user happens to load/expand first.
   for (const cls of [...schema.classes]
     .filter((c) => c.direct > 0)
     .sort((a, b) => a.id.localeCompare(b.id))) {
@@ -335,6 +612,8 @@ async function init() {
   treeContainer.innerHTML = "";
   treeContainer.appendChild(buildClassTree(schema.classes, toggleClass));
   setupSearch();
+  setupSparql();
+  document.getElementById("clear-graph").addEventListener("click", clearGraph);
 
   state.instanceGraph = new Graph();
   state.view = state.instanceGraph;
@@ -356,7 +635,6 @@ async function init() {
   console.log("schema stats:", schema.stats);
   console.log("full graph nodes/edges:", graph.nodes.length, graph.edges.length);
 
-  // exposed for manual inspection during development
   window.__app = { schema, graph, state };
 }
 
