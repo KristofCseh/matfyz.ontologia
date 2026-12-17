@@ -330,13 +330,17 @@ const SPARQL_EXAMPLES = [
     name: "Students in Matematická analýza by Richard Kollár",
     query: `SELECT ?student ?rocnik ?predmet
 WHERE {
-  ?vyucujuci ex:meno ?meno ;
-             ex:vyucuje ?predmet .
-  FILTER(CONTAINS(?meno, "Richard Kollár"))
-
-  ?predmet ex:nazov ?nazov .
-  FILTER(STRSTARTS(?nazov, "Matematická analýza"))
-
+  # Subquery narrows down the courses first, so the join with
+  # students only runs over a handful of courses (much faster).
+  {
+    SELECT ?predmet ?nazov WHERE {
+      ?vyucujuci ex:meno ?meno .
+      FILTER(CONTAINS(?meno, "Richard Kollár"))
+      ?vyucujuci ex:vyucuje ?predmet .
+      ?predmet ex:nazov ?nazov .
+      FILTER(STRSTARTS(?nazov, "Matematická analýza"))
+    }
+  }
   ?student ex:maZapisanyPredmet ?predmet ;
            ex:rocnik ?rocnik .
 }
