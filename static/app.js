@@ -327,88 +327,52 @@ PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 
 const SPARQL_EXAMPLES = [
   {
-    name: "Students in Matematická analýza by Richard Kollár",
-    query: `SELECT ?student ?rocnik ?predmet
+    name: "Počet inštancií v jednotlivých triedach",
+    query: `SELECT ?class (COUNT(?instance) AS ?count)
 WHERE {
-  # Subquery narrows down the courses first, so the join with
-  # students only runs over a handful of courses (much faster).
-  {
-    SELECT ?predmet ?nazov WHERE {
-      ?vyucujuci ex:meno ?meno .
-      FILTER(CONTAINS(?meno, "Richard Kollár"))
-      ?vyucujuci ex:vyucuje ?predmet .
-      ?predmet ex:nazov ?nazov .
-      FILTER(STRSTARTS(?nazov, "Matematická analýza"))
-    }
-  }
-  ?student ex:maZapisanyPredmet ?predmet ;
-           ex:rocnik ?rocnik .
+  ?instance rdf:type ?class .
+  FILTER(STRSTARTS(STR(?class), STR(ex:)))
 }
-ORDER BY ?nazov ?rocnik ?student`,
-  },
-  {
-    name: "Instances per class",
-    query: `SELECT ?class (COUNT(?s) AS ?count)
-WHERE { ?s a ?class . FILTER(STRSTARTS(STR(?class), STR(ex:))) }
 GROUP BY ?class
 ORDER BY DESC(?count)`,
   },
   {
-    name: "Courses with the most students",
-    query: `SELECT ?predmet ?nazov (COUNT(?student) AS ?students)
+    name: "Hierarchia tried v ontológii",
+    query: `SELECT ?subClass ?superClass
 WHERE {
-  ?student ex:maZapisanyPredmet ?predmet .
-  ?predmet ex:nazov ?nazov .
+  ?subClass rdfs:subClassOf ?superClass .
+  FILTER(STRSTARTS(STR(?subClass), STR(ex:)))
 }
-GROUP BY ?predmet ?nazov
-ORDER BY DESC(?students)
-LIMIT 20`,
+ORDER BY ?superClass ?subClass`,
   },
   {
-    name: "Teachers and what they teach",
-    query: `SELECT ?vyucujuci ?predmet
+    name: "Vyučujúci a ich predmety",
+    query: `SELECT ?ucitel ?predmet
 WHERE {
-  ?vyucujuci a ex:Vyucujuci ;
-             ex:vyucuje ?predmet .
+  ?ucitel rdf:type ex:Vyucujuci ;
+          ex:vyucuje ?predmet .
 }
-LIMIT 50`,
+ORDER BY ?ucitel`,
   },
   {
-    name: "Guarantors and their programs",
+    name: "Garanti a ich študijné programy",
     query: `SELECT ?garant ?program
-WHERE { ?garant ex:garantuje ?program . }`,
-  },
-  {
-    name: "Students per program and gender",
-    query: `SELECT ?program ?pohlavie (COUNT(?s) AS ?n)
 WHERE {
-  ?s ex:studujeProgram ?program ;
-     ex:pohlavie ?pohlavie .
+  ?garant rdf:type ex:Garant ;
+          ex:garantuje ?program .
 }
-GROUP BY ?program ?pohlavie
-ORDER BY ?program ?pohlavie`,
+ORDER BY ?program`,
   },
   {
-    name: "Search courses by name",
-    query: `SELECT ?predmet ?nazov
+    name: "Predmety s najvyšším počtom študentov",
+    query: `SELECT ?predmet (COUNT(?ziak) AS ?pocetStudentov)
 WHERE {
-  ?predmet a ex:Predmet ; ex:nazov ?nazov .
-  FILTER(CONTAINS(LCASE(?nazov), "matemat"))
-}`,
-  },
-  {
-    name: "Class hierarchy",
-    query: `SELECT ?class ?parent
-WHERE { ?class rdfs:subClassOf ?parent . FILTER(isIRI(?parent)) }`,
-  },
-  {
-    name: "Neighbourhood of a course (CONSTRUCT)",
-    query: `CONSTRUCT { ex:Predmet_22 ?p ?o }
-WHERE { ex:Predmet_22 ?p ?o }`,
-  },
-  {
-    name: "Are there 4th-year students? (ASK)",
-    query: `ASK { ?s a ex:Student ; ex:rocnik ?r . FILTER(STR(?r) = "4") }`,
+  ?ziak rdf:type ex:Ziak ;
+        ex:maZapisanyPredmet ?predmet .
+}
+GROUP BY ?predmet
+ORDER BY DESC(?pocetStudentov)
+LIMIT 10`,
   },
 ];
 
